@@ -21,7 +21,12 @@ jest.mock('../../controllers/updateController', () => ({
 }));
 
 jest.mock('../../controllers/reconController', () => ({
-    startRecon: jest.fn((req, res) => res.status(200).json({ success: true }))
+    startRecon: jest.fn((req, res) => res.status(200).json({ success: true })),
+    streamReconProgress: jest.fn((req, res) => res.status(200).end()),
+    startSubdomain: jest.fn((req, res) => res.status(200).json({ success: true, module: 'subdomain' })),
+    startVhost: jest.fn((req, res) => res.status(200).json({ success: true, module: 'vhost' })),
+    startPorts: jest.fn((req, res) => res.status(200).json({ success: true, module: 'ports' })),
+    startHttpx: jest.fn((req, res) => res.status(200).json({ success: true, module: 'httpx' }))
 }));
 
 const app = express();
@@ -47,5 +52,29 @@ describe('API Rotaları (index.js) Güvenlik ve Mantık Testleri', () => {
         const response = await request(app).get('/api/scan/detay-123').set('X-Assassin-ID', 'GHOST-AGENT');
         expect(response.status).toBe(200);
         expect(response.body.success).toBe(true);
+    });
+
+    test('POST /api/scan/recon/subdomain - Alt alan modulunu baslatmali', async () => {
+        const response = await request(app).post('/api/scan/recon/subdomain').send({ domains: ['tesla.com'] });
+        expect(response.status).toBe(200);
+        expect(response.body.module).toBe('subdomain');
+    });
+
+    test('POST /api/scan/recon/vhost - VHost modulunu baslatmali', async () => {
+        const response = await request(app).post('/api/scan/recon/vhost').send({ domain: 'tesla.com' });
+        expect(response.status).toBe(200);
+        expect(response.body.module).toBe('vhost');
+    });
+
+    test('POST /api/scan/recon/ports - Port modulunu baslatmali', async () => {
+        const response = await request(app).post('/api/scan/recon/ports').send({ hosts: ['1.2.3.4'] });
+        expect(response.status).toBe(200);
+        expect(response.body.module).toBe('ports');
+    });
+
+    test('POST /api/scan/recon/httpx - HTTPX modulunu baslatmali', async () => {
+        const response = await request(app).post('/api/scan/recon/httpx').send({ hosts: ['api.tesla.com'] });
+        expect(response.status).toBe(200);
+        expect(response.body.module).toBe('httpx');
     });
 });

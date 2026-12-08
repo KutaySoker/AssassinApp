@@ -5,3 +5,14 @@ node_modules
 /generated/prisma
 
 docker-compose.yml
+
+# Build ciktilari
+dist_electron
+frontend/dist
+
+# Runtime tarama ciktilari (gercek hedef verisi — repoya girmemeli)
+Attack Surfaces/
+backend/history.json
+# Yerel veri / tasarim (repoya girmemeli)
+password-comp/
+Assassin App Tasarım Fikirleri/

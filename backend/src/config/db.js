@@ -1,45 +1,20 @@
-const { PrismaClient } = require('@prisma/client');
-const fs = require('fs');
-const path = require('path');
+// backend/src/config/db.js
+// DEPRECATED — Prisma + cloud DB kaldirildi.
+// Geriye doniik bir yere import etmek isteyen olursa kirilmamasi icin
+// bos bir proxy export ediyoruz. Tum kayitlar artik historyStore.js +
+// "Attack Surfaces" klasoru icindeki TXT/JSON dosyalarinda.
+//
+// Yeni kod bu dosyaya degil dogrudan ../services/historyStore'a baglanmali.
 
-// __dirname her zaman 'backend/src/config' dizinini işaret eder.
-// İki üst dizine çıkarak mutlak .env yolunu buluyoruz.
-const envPath = path.join(__dirname, '../../.env');
-
-let dbUrl = process.env.DATABASE_URL;
-
-// Ortam değişkeni yoksa .env dosyasını manuel okuma işlemi
-if (!dbUrl && fs.existsSync(envPath)) {
-    const envContent = fs.readFileSync(envPath, 'utf8');
-    const lines = envContent.split(/\r?\n/);
-    
-    for (const line of lines) {
-        if (line.trim().startsWith('DATABASE_URL=')) {
-            // İlk eşittir işaretinden sonrasını tam olarak alıyoruz (URL içinde eşittir olma ihtimaline karşı)
-            const rawUrl = line.substring(line.indexOf('=') + 1).trim();
-            // Başındaki ve sonundaki tırnakları temizliyoruz
-            dbUrl = rawUrl.replace(/^["']|["']$/g, '');
-            
-            // Prisma'nın kendi iç süreçleri için ortam değişkenine de yazıyoruz
-            process.env.DATABASE_URL = dbUrl;
-            break;
-        }
+const handler = {
+    get(target, prop) {
+        // Her cagriya non-throwing bir fake metot don
+        return new Proxy(() => Promise.resolve(null), handler);
+    },
+    apply() {
+        return Promise.resolve(null);
     }
-}
+};
 
-// Dosya okunamazsa veya URL bulunamazsa sistemi durduracak hata fırlatması
-if (!dbUrl) {
-    throw new Error(`Veritabanı URL'si bulunamadı. Lütfen ${envPath} yolunda .env dosyasının ve DATABASE_URL değişkeninin olduğundan emin olun.`);
-}
-
-const prisma = global.prisma || new PrismaClient({
-    datasources: {
-        db: { url: dbUrl }
-    }
-});
-
-if (process.env.NODE_ENV !== 'production') {
-    global.prisma = prisma;
-}
-
-module.exports = prisma;
+const stub = new Proxy(() => Promise.resolve(null), handler);
+module.exports = stub;

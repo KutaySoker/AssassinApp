@@ -1,113 +1,164 @@
+// backend/src/services/activeRecon.js
+// SAF NODE.JS DNS BRUTE-FORCE + PERMUTASYON MOTORU
+// (Go engine artik kullanilmiyor — her sey JS uzerinde donuyor)
+//
+// Mimari:
+//   1. generateTargets()     -> Akilli permutasyon fabrikasi
+//   2. chunkLimited runner   -> 100'erli paketler halinde DNS sorgusu
+//   3. dnsResolver (8 yedek) -> Random secim ile rate-limit atlatma
+//   4. onProgress (SSE)      -> Bulduklarini canli yayin
+
 const fs = require('fs');
 const path = require('path');
-const { Resolver } = require('dns').promises;
+const { resolveA } = require('./dnsResolver');
+const { WORDLIST_PATH } = require('../config/paths');
 
-const BACKUP_RESOLVERS = [
-    '8.8.8.8', '8.8.4.4',       // Google
-    '1.1.1.1', '1.0.0.1',       // Cloudflare
-    '9.9.9.9', '149.112.112.112', // Quad9
-    '208.67.222.222', '208.67.220.220' // OpenDNS
+// Permutasyon icin kullanilacak kritik anahtar kelimeler (orijinal 11 + yaygin)
+const CRITICAL_KEYWORDS = [
+    'dev', 'api', 'test', 'staging', 'stg', 'admin', 'console',
+    'v1', 'v2', 'beta', 'internal'
 ];
 
-function loadWordlist() {
-    const filePath = path.join(__dirname, '../wordlists/subdomain.txt');
-    if (!fs.existsSync(filePath)) {
-        console.warn("\n[UYARI] wordlists/subdomains.txt bulunamadı!");
-        return ['api', 'dev', 'test', 'portal', 'admin', 'vpn', 'console']; 
-    }
-    return fs.readFileSync(filePath, 'utf8').split('\n').map(w => w.trim()).filter(Boolean);
-}
+/**
+ * Pasif OSINT'ten gelen subdomain'lerden permute edilmis hedef listesi uretir.
+ * Orijinal kodun "generateTargets" fonksiyonu — tireli, noktali, tiresiz tum varyantlar.
+ */
+const generateTargets = (domain, passiveSubs) => {
+    const targets = new Set();
 
-function generateTargets(domain, passiveResults) {
-    const targetSet = new Set(passiveResults); 
-    const wordlist = loadWordlist();
-    
-    wordlist.forEach(word => targetSet.add(`${word}.${domain}`));
+    // Pasif sonuclar dogrudan dahil
+    passiveSubs.forEach(s => { if (s) targets.add(s.toLowerCase()); });
 
-    passiveResults.forEach(sub => {
-        const prefix = sub.replace(`.${domain}`, '').trim(); 
-        if(prefix && prefix !== domain) {
-            ['dev', 'api', 'test', 'staging', 'v1', 'v2', 'admin', 'console', 'dash', 's3', 'manage'].forEach(mod => {
-                targetSet.add(`${prefix}-${mod}.${domain}`);
-                targetSet.add(`${mod}-${prefix}.${domain}`);
-                targetSet.add(`${prefix}${mod}.${domain}`); 
-                targetSet.add(`${mod}${prefix}.${domain}`); 
-                targetSet.add(`${mod}.${prefix}.${domain}`);
-            });
-        }
+    // 1) Wordlist + domain dogrudan kombinasyonu (subfinder'in active modu)
+    const wordlistTargets = readWordlistChunk();
+    wordlistTargets.forEach(w => {
+        if (!w) return;
+        targets.add(`${w}.${domain}`);
     });
 
-    const results = Array.from(targetSet);
-    console.log(`[ACTIVE-RECON] Strateji: OSINT + ${wordlist.length} Kelimelik Wordlist = Toplam ${results.length} Mermi!`);
-    return results;
-}
+    // 2) Permutasyon: passive prefix + critical keyword
+    const suffix = `.${domain}`;
+    passiveSubs.forEach(sub => {
+        if (!sub || !sub.endsWith(suffix)) return;
+        const prefix = sub.substring(0, sub.length - suffix.length);
+        if (!prefix || prefix.includes('*')) return;
 
-async function runActiveRecon(domain, passiveResults, onProgress) {
-    console.log(`\n[ACTIVE-RECON] --- MASSIVE BRUTE-FORCE MOTORU ATEŞLENDİ ---`);
-    const targets = generateTargets(domain, passiveResults);
-    onProgress({ status: 'info', message: `[ACTIVE] Toplam ${targets.length} potansiyel hedef taranıyor.` });
-
-    const aliveHosts = [];
-    const concurrencyLimit = 100; // 🔥 KENDİMİZİ BANLATMAMAK İÇİN 100'E DÜŞÜRDÜK 🔥
-    let processed = 0;
-    
-    // 🔥 DEBUG İÇİN KAPSAMLI HATA RADARI 🔥
-    const errorStats = { ENOTFOUND: 0, ETIMEOUT: 0, REFUSED: 0, OTHER: 0 };
-
-    for (let i = 0; i < targets.length; i += concurrencyLimit) {
-        const chunk = targets.slice(i, i + concurrencyLimit);
-        
-        const promises = chunk.map(async (target) => {
-            const randomIp = BACKUP_RESOLVERS[Math.floor(Math.random() * BACKUP_RESOLVERS.length)];
-            const resolver = new Resolver();
-            resolver.setServers([randomIp]);
-
-            try {
-                // Sadece IPv4 çöz. timeout ve retries ayarlarını Node.js default bırakıyoruz
-                const addresses = await resolver.resolve4(target);
-                if (addresses && addresses.length > 0) {
-                    if (!aliveHosts.find(h => h.subdomain === target)) {
-                        console.log(`[VURGUN] ${target} -> ${addresses[0]} (DNS: ${randomIp})`);
-                        aliveHosts.push({ subdomain: target, ips: addresses, resolver: randomIp });
-                        onProgress({ status: 'found', data: { subdomain: target, ips: addresses } });
-                    }
-                }
-            } catch (error) {
-                // 🔥 İŞTE BURASI: HATALARI SESSİZCE YUTMUYORUZ, SAYIYORUZ! 🔥
-                if (error.code === 'ENOTFOUND') {
-                    errorStats.ENOTFOUND++; // Bu normal, subdomain gerçekten yok demek
-                } else if (error.code === 'ETIMEOUT') {
-                    errorStats.ETIMEOUT++; // DNS sunucusu cevap vermiyor (Rate limit / Ban yemişiz)
-                } else if (error.code === 'ECONNREFUSED' || error.code === 'EREFUSED') {
-                    errorStats.REFUSED++; // DNS sunucusu sorguyu reddetti
-                } else {
-                    errorStats.OTHER++;
-                }
-            } finally {
-                processed++;
-            }
+        CRITICAL_KEYWORDS.forEach(kw => {
+            // tireli: storage-dev / dev-storage
+            targets.add(`${prefix}-${kw}.${domain}`);
+            targets.add(`${kw}-${prefix}.${domain}`);
+            // noktali: dev.storage
+            targets.add(`${kw}.${prefix}.${domain}`);
+            targets.add(`${prefix}.${kw}.${domain}`);
+            // tiresiz (en tehlikelisi): storagedev / devstorage
+            targets.add(`${prefix}${kw}.${domain}`);
+            targets.add(`${kw}${prefix}.${domain}`);
         });
+    });
 
-        await Promise.all(promises);
-        
-        // Saniyede bir ekrana log kusmasın, 5000 adımda bir rapor versin
-        if (processed % 5000 === 0 || processed === targets.length) {
-            const percent = Math.floor((processed / targets.length) * 100);
-            console.log(`[DEBUG-RADAR] ${processed}/${targets.length} Mermi | Yok: ${errorStats.ENOTFOUND}, Ban/Timeout: ${errorStats.ETIMEOUT}, Red: ${errorStats.REFUSED}`);
-            onProgress({ status: 'progress', percent, message: `[ACTIVE] DNS Çözümlemesi: ${processed} / ${targets.length}` });
+    return Array.from(targets);
+};
+
+let _cachedWords = null;
+const readWordlistChunk = () => {
+    if (_cachedWords) return _cachedWords;
+    try {
+        if (!fs.existsSync(WORDLIST_PATH)) {
+            console.warn(`[activeRecon] Wordlist bulunamadi: ${WORDLIST_PATH}`);
+            _cachedWords = [];
+            return _cachedWords;
         }
+        const raw = fs.readFileSync(WORDLIST_PATH, 'utf8');
+        _cachedWords = raw.split(/\r?\n/).map(w => w.trim()).filter(Boolean);
+        return _cachedWords;
+    } catch (e) {
+        console.error('[activeRecon] wordlist okunamadi:', e.message);
+        _cachedWords = [];
+        return _cachedWords;
     }
+};
 
-    console.log(`\n[ACTIVE-RECON] --- MOTOR DURDU ---`);
-    console.log(`🔥 [HATA RAPORU SÖZLEŞMESİ] 🔥`);
-    console.log(`Geçerli Olmayan Hedef (ENOTFOUND): ${errorStats.ENOTFOUND}`);
-    console.log(`Ban/Zaman Aşımı (ETIMEOUT): ${errorStats.ETIMEOUT}`);
-    console.log(`Reddedilen Bağlantı (REFUSED): ${errorStats.REFUSED}`);
-    console.log(`Bilinmeyen Hata: ${errorStats.OTHER}`);
-    console.log(`Total ${aliveHosts.length} YENİ hedef vuruldu.\n`);
-    
-    onProgress({ status: 'completed', message: '[ACTIVE] Recon tamamlandı.', totalAlive: aliveHosts.length });
-    return aliveHosts;
-}
+/**
+ * Iterable'i N'erli paketler halinde calistirir.
+ * Promise.all ile tum hepsini ayni anda firlatmak yerine "chunk" yontemi.
+ */
+const runInChunks = async (items, chunkSize, worker) => {
+    let i = 0;
+    while (i < items.length) {
+        const slice = items.slice(i, i + chunkSize);
+        await Promise.all(slice.map(worker));
+        i += chunkSize;
+    }
+};
 
-module.exports = { runActiveRecon };
+/**
+ * Active recon (pure JS DNS bruteforce + permutasyon).
+ *
+ * @param {string} domain
+ * @param {string[]} passiveResults  OSINT'ten gelen alt alanlar
+ * @param {(data:object)=>void} onProgress
+ * @returns {Promise<{hosts:Array,errorStats:object,total:number}>}
+ */
+const runActiveRecon = async (domain, passiveResults, onProgress = () => {}) => {
+    const concurrencyLimit = 100;
+
+    onProgress({
+        status: 'info',
+        message: `[ACTIVE] Permutasyon fabrikasi calisiyor (hedef: ${domain})...`
+    });
+
+    const targets = generateTargets(domain, passiveResults);
+
+    onProgress({
+        status: 'info',
+        message: `[ACTIVE] ${targets.length} benzersiz hedef uretildi. ${concurrencyLimit}'erli paketler halinde DNS taramasi...`
+    });
+
+    const hosts = [];
+    const seen = new Set();
+    const errorStats = { NOTFOUND: 0, TIMEOUT: 0, OTHER: 0, ok: 0 };
+    let processed = 0;
+    let lastProgressEmit = 0;
+
+    const worker = async (target) => {
+        const result = await resolveA(target);
+        processed++;
+
+        if (result.ok) {
+            errorStats.ok++;
+            if (!seen.has(target)) {
+                seen.add(target);
+                const host = { subdomain: target, ips: result.ips };
+                hosts.push(host);
+                // Canli bildirim (her bulunan icin aninda)
+                onProgress({ status: 'found', data: host });
+            }
+        } else {
+            errorStats[result.type] = (errorStats[result.type] || 0) + 1;
+        }
+
+        // Heartbeat (her 250 sorguda bir ilerleme bildirimi)
+        if (processed - lastProgressEmit >= 250) {
+            lastProgressEmit = processed;
+            onProgress({
+                status: 'info',
+                message: `[ACTIVE] ${processed}/${targets.length} | bulundu=${hosts.length} | timeout=${errorStats.TIMEOUT}`
+            });
+        }
+    };
+
+    await runInChunks(targets, concurrencyLimit, worker);
+
+    onProgress({
+        status: 'info',
+        message: `[ACTIVE] Tamamlandi. Bulunan: ${hosts.length} / Taranan: ${targets.length}`
+    });
+
+    return { hosts, errorStats, total: targets.length };
+};
+
+module.exports = {
+    runActiveRecon,
+    generateTargets,
+    CRITICAL_KEYWORDS
+};

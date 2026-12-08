@@ -1,21 +1,23 @@
 // backend/src/app.js
 const express = require('express');
 const cors = require('cors');
-const routes = require('./routes/index'); // src/routes/index.js'e gider
+const routes = require('./routes/index');
 
 const app = express();
 
-// CORS ayarını biraz daha genişletelim ki OPTIONS hatası kökten çözülsün
-// backend/src/app.js içinde
+// CORS - frontend (vite) ve electron icin acik
 app.use(cors({
-  origin: '*', // Her yerden gelen isteğe izin ver
-  methods: ['GET', 'POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  origin: '*',
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Assassin-ID']
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
-// Rotaları bağla
-app.use('/api', routes);
+// Health check - frontend "backend ayakta mi?" diye bunu sorabilir
+app.get('/api/health', (req, res) => res.json({ ok: true, ts: Date.now() }));
+
+// KRITIK: frontend tum istekleri /api/scan/... uzerinden yapiyor
+app.use('/api/scan', routes);
 
 module.exports = app;

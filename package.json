@@ -1,25 +1,60 @@
 {
-  "name": "cvescanner",
+  "name": "assassinapp",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "AssassinApp - Saldiri Yuzeyi Cikarici (saf Node.js mimarisi).",
+  "main": "electron/main.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "concurrently \"npm run dev --prefix frontend\" \"npm start --prefix electron\""
+    "backend": "npm start --prefix backend",
+    "dev": "concurrently -n BACKEND,FRONTEND,ELECTRON -c yellow,cyan,magenta \"npm start --prefix backend\" \"npm run dev --prefix frontend\" \"npm start --prefix electron\"",
+    "dev:no-electron": "concurrently -n BACKEND,FRONTEND -c yellow,cyan \"npm start --prefix backend\" \"npm run dev --prefix frontend\"",
+    "setup": "npm install && npm install --prefix backend && npm install --prefix frontend && npm install --prefix electron",
+    "build:frontend": "npm run build --prefix frontend",
+    "build:win": "npm run build:frontend && electron-builder --win"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@prisma/client": "^7.4.0",
-    "better-sqlite3": "^12.6.2",
+    "axios": "^1.13.5",
+    "cors": "^2.8.6",
     "dotenv": "^17.3.1",
-    "electron": "^40.4.1",
-    "prisma": "^7.4.0"
+    "express": "^5.2.1",
+    "winston": "^3.19.0"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
-    "cross-env": "^10.1.0"
+    "cross-env": "^10.1.0",
+    "electron": "^40.4.1",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.assassin.app",
+    "productName": "AssassinApp",
+    "directories": {
+      "output": "dist_electron"
+    },
+    "asar": true,
+    "files": [
+      "electron/**/*",
+      "backend/src/**/*",
+      "backend/package.json",
+      "frontend/dist/**/*",
+      "!**/__tests__/**",
+      "!**/__test__/**",
+      "!**/*.test.js"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "electron/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }

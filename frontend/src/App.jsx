@@ -7,6 +7,10 @@ import Sidebar from './components/SideBar';
 import UpdatePage from './pages/UpdatePage';
 import HistoryPage from './components/HistoryPage';
 import ReconPage from './pages/ReconPage'; // --- YENİ EKLENEN: PASİF İSTİHBARAT SAYFASI
+import SubdomainPage from './pages/SubdomainPage'; // MODUL: Alt Alan Tarama
+import VhostPage from './pages/VhostPage';         // MODUL: VHost Fuzzer
+import PortScanPage from './pages/PortScanPage';   // MODUL: Port Tarama (Naabu)
+import HttpxPage from './pages/HttpxPage';         // MODUL: HTTPX canlilik probe
 
 function App() {
   const [activeTab, setActiveTab] = useState('scan'); // Varsayılan sayfa
@@ -74,6 +78,12 @@ function App() {
 
         {/* --- EKSİK OLAN 2. KABLO BURASIYDI: RECON SEKMESİ --- */}
         {activeTab === 'recon' && <ReconPage />}
+
+        {/* --- AYRI MODÜLLER --- */}
+        {activeTab === 'subdomain' && <SubdomainPage />}
+        {activeTab === 'vhost' && <VhostPage />}
+        {activeTab === 'ports' && <PortScanPage />}
+        {activeTab === 'httpx' && <HttpxPage />}
 
       </main>
     </div>

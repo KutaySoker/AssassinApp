@@ -29,11 +29,30 @@ function createWindow() {
   // O klasik, sıkıcı "File, Edit, View" menüsünü (Toolbox) siliyoruz!
   mainWindow.removeMenu();
 
-  // Geliştirme aşamasında olduğumuz için direkt URL'i veriyoruz.
-  mainWindow.loadURL('http://localhost:5173');
+  if (app.isPackaged) {
+    // PAKETLENMIS: statik frontend build'i file:// uzerinden yukle
+    mainWindow.loadFile(path.join(__dirname, '..', 'frontend', 'dist', 'index.html'));
+  } else {
+    // GELISTIRME: Vite dev server + devtools
+    mainWindow.loadURL('http://localhost:5173');
+    mainWindow.webContents.openDevTools();
+  }
+}
 
-  // Geliştirici konsolunu otomatik aç
-  mainWindow.webContents.openDevTools();
+// --- PAKETLENMIS MODDA GOMULU BACKEND ---
+// Dev'de backend ayri terminalde (concurrently) calisir; paketlenmisse
+// Express'i dogrudan Electron main process icinde ayaga kaldiririz.
+function startEmbeddedBackend() {
+  if (!app.isPackaged) return;
+  try {
+    // Raporlar asar icine (salt-okunur) degil, kullanicinin Belgeler klasorune yazilsin
+    process.env.ASSASSIN_DATA_DIR = path.join(app.getPath('documents'), 'AssassinApp', 'Attack Surfaces');
+    // backend/src/index.js kendi app.listen(3000)'ini calistirir
+    require(path.join(__dirname, '..', 'backend', 'src', 'index.js'));
+    console.log('🚀 Gomulu backend baslatildi (port 3000).');
+  } catch (e) {
+    console.error('Gomulu backend baslatilamadi:', e);
+  }
 }
 
 // --- YENİ: SİBERPUNK PENCERE KONTROLLERİ İÇİN DİNLEYİCİLER ---
@@ -57,6 +76,7 @@ ipcMain.on('window-close', () => {
 // -------------------------------------------------------------
 
 app.whenReady().then(() => {
+  startEmbeddedBackend(); // Paketlenmisse Express'i ayaga kaldir
   setupIpcHandlers(); // Backend bağlantısını kur
   createWindow();
 

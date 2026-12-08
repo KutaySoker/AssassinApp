@@ -1,12 +1,10 @@
 {
   "name": "backend",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "AssassinApp backend - saf Node.js, DB bagimliligi yok.",
+  "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "db:push": "prisma db push",
-    "db:studio": "prisma studio",
     "test": "jest"
   },
   "keywords": [],
@@ -14,9 +12,7 @@
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
-    "@prisma/client": "^5.10.2",
     "jest": "^30.2.0",
-    "prisma": "^5.10.2",
     "supertest": "^7.2.2"
   },
   "dependencies": {
@@ -24,8 +20,6 @@
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
-    "pg": "^8.18.0",
-    "router": "^2.2.0",
     "winston": "^3.19.0"
   }
 }
